@@ -2,6 +2,7 @@
 Econometric and statistical analytics over macro time-series.
 """
 
+import math
 from typing import Dict, Any, List
 import duckdb
 
@@ -72,10 +73,13 @@ class MacroAnalytics:
             WHERE usd_mxn_fix IS NOT NULL AND tiie_28d IS NOT NULL AND inflacion_anual IS NOT NULL
         """).fetchone()
 
+        def _clean(v: Any) -> float:
+            return 0.0 if v is None or math.isnan(v) else float(v)
+
         return {
-            "corr_usd_tiie": res[0] or 0.0,
-            "corr_usd_inflacion": res[1] or 0.0,
-            "corr_tiie_inflacion": res[2] or 0.0,
+            "corr_usd_tiie": _clean(res[0]),
+            "corr_usd_inflacion": _clean(res[1]),
+            "corr_tiie_inflacion": _clean(res[2]),
         }
 
     def get_monthly_aggregates(self) -> List[Dict[str, Any]]:
@@ -94,4 +98,6 @@ class MacroAnalytics:
             GROUP BY año, mes
             ORDER BY año ASC, mes ASC
         """
-        return self.con.execute(query).df().to_dict(orient="records")
+        cur = self.con.execute(query)
+        cols = [desc[0] for desc in cur.description]
+        return [dict(zip(cols, row)) for row in cur.fetchall()]
