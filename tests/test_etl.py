@@ -52,3 +52,39 @@ def test_series_catalog_metadata():
     assert BanxicoExtractor.get_series_description("SF43718") == "Tipo de cambio FIX (USD/MXN)"
     assert BanxicoExtractor.get_series_description("UNKNOWN") is None
 
+
+def test_incremental_load_preserves_parquet_history(tmp_path):
+    import pyarrow.parquet as pq
+    from banxico_etl.models import MacroEconomicIndicator
+
+    lake = tmp_path / "lake"
+    storage = MacroStorage(base_dir=str(lake))
+    try:
+        day1 = MacroEconomicIndicator("2026-01-01", 2026, 1, 19.5, 10.0, 8.2, 134.0, 4.1, 5.9)
+        day2 = MacroEconomicIndicator("2026-01-02", 2026, 1, 19.6, 10.0, 8.2, 134.0, 4.1, 5.9)
+        storage.save_indicators([day1])
+        storage.save_indicators([day2])
+
+        table = pq.read_table(lake / "macro_indicators.parquet")
+        assert table.num_rows == 2
+
+        analytics = MacroAnalytics(storage.con)
+        monthly = analytics.get_monthly_aggregates()
+        assert len(monthly) == 1
+        assert monthly[0]["usd_promedio"] == 19.55
+    finally:
+        storage.close()
+
+
+def test_correlation_matrix_returns_zero_instead_of_nan(tmp_path):
+    import math
+    from banxico_etl.models import MacroEconomicIndicator
+
+    storage = MacroStorage(base_dir=str(tmp_path / "lake"))
+    try:
+        storage.save_indicators([MacroEconomicIndicator("2026-01-01", 2026, 1, 19.5, 10.0, 8.2, 134.0, 4.1, 5.9)])
+        corr = MacroAnalytics(storage.con).get_correlation_matrix()
+        assert all(v == 0.0 and not math.isnan(v) for v in corr.values())
+    finally:
+        storage.close()
+
